@@ -1,0 +1,139 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CurbWeave | Curb allocation lab</title><style>:root{color-scheme:dark;--bg:#151c1b;--ink:#eff7e7;--muted:#a9b9a9;--acid:#d8ef82;--edge:#3b4842;--panel:#202a26}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif;line-height:1.45}main{max-width:1120px;margin:auto;padding:18px clamp(16px,4vw,48px) 36px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--edge);padding-bottom:16px}.brand{font-size:1.3rem;font-weight:760;display:flex;align-items:center;gap:10px}.mark{display:grid;gap:2px;transform:rotate(-20deg)}.mark b{width:21px;height:3px;background:var(--acid);border-radius:2px}.mark b:nth-child(2){width:14px}.badge,.kicker,.clock{font-family:ui-monospace,monospace;font-size:.75rem;letter-spacing:.08em}.badge{color:var(--muted);text-align:right}.kicker{margin:0;color:var(--acid)}.hero{display:grid;grid-template-columns:1fr 220px;gap:24px;align-items:end;padding:46px 0 38px}h1{margin:12px 0;font-size:clamp(2.55rem,7vw,5.7rem);font-weight:710;line-height:.97;letter-spacing:-.08em}.intro{max-width:53ch;font-size:1.08rem;color:var(--muted);margin:18px 0 0}.hero aside{border-left:2px solid var(--acid);padding:0 16px;color:var(--muted)}.hero aside span{font-size:2rem;color:var(--acid);font-family:ui-monospace,monospace}
+h2{font-size:1.12rem;margin:0 0 12px}#scenes{display:flex;flex-wrap:wrap;gap:8px}button{background:transparent;color:var(--ink);border:1px solid var(--edge);border-radius:5px;padding:10px 13px;font:inherit;cursor:pointer;transition:color .15s,background .15s}button:hover{border-color:var(--acid)}button[aria-pressed=true]{color:#14211c;background:var(--acid);border-color:var(--acid)}button:focus-visible,summary:focus-visible{outline:3px solid var(--acid);outline-offset:4px}
+.comparison{margin-top:32px}.sectionhead{display:flex;justify-content:space-between;flex-wrap:wrap;gap:3px 12px}.sectionhead p,.clock{color:var(--muted);margin:0}.plans{display:grid;grid-template-columns:1fr 1fr;gap:12px}.plan{background:var(--panel);padding:16px;border:1px solid var(--edge);border-radius:8px;min-width:0}.priority{border-color:#8f9b60}.plan h3{margin:4px 0;font-size:1.62rem}.score{color:var(--muted);margin:0 0 12px}
+.timeline{display:grid;grid-template-columns:repeat(var(--slots),minmax(0,1fr));gap:2px;height:27px;margin-bottom:4px}.timeline span{display:grid;place-items:center;overflow:hidden;border-radius:2px;color:#17221d;font:700 .7rem ui-monospace,monospace;background:#37453d}.timeline .reserved{background:repeating-linear-gradient(135deg,#6e7e76 0 2px,#424d47 2px 5px)}.timeline .p1{background:#a0b6a4}.timeline .p2{background:#80cbb1}.timeline .p3{background:var(--acid)}
+.schedule,.deferred{padding:0;list-style:none;margin:12px 0 0}.plan li{padding:6px 0;border-top:1px solid var(--edge);display:grid;gap:2px;grid-template-columns:minmax(0,1fr) auto;align-items:baseline}.plan li span{font-size:.78rem;color:var(--muted);text-align:right}.deferred li{grid-template-columns:1fr}.deferred li span{text-align:left}.plan h4{margin:14px 0 0}details{margin-top:22px;border:1px solid var(--edge);padding:13px;border-radius:6px}summary{cursor:pointer}footer{color:var(--muted);font-size:.77rem;margin-top:24px}
+@media(max-width:700px){.hero{grid-template-columns:1fr;gap:10px;padding:31px 0}.hero aside{display:none}.plans{grid-template-columns:1fr}.bonus{display:none}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body><main><header><div class="brand"><span class="mark" aria-hidden="true"><b></b><b></b><b></b></span>CurbWeave</div><span class="badge">URBANFORGE / SIMULATION LAB</span></header>
+<section class="hero"><div><p class="kicker">THE FIVE-MINUTE STREET</p><h1>One curb.<br>Many ways to use it.</h1>
+<p class="intro">Compare first-come scheduling with a plan that protects reserved space and prioritizes time-sensitive access.</p></div><aside><span aria-hidden="true">01</span><p>One bay, five-minute blocks, and fictional requests. No live routing or parking rules.</p></aside></section>
+<section aria-labelledby="chooser"><h2 id="chooser">Pick a curb scenario</h2><div id="scenes" role="group" aria-label="Scenarios"></div></section>
+<section class="comparison" aria-labelledby="comparison"><div class="sectionhead"><h2 id="comparison">The same demand, two plans</h2><p>Hatched slots are reserved in both plans.</p></div><p id="summary" aria-live="polite"></p><div id="plans" class="plans"></div></section>
+<details><summary>How the priority plan works</summary><p>It tries all non-overlapping schedules for this one bay. It first maximizes high-priority requests served, then medium, then routine. Among schedules tied on all three, it chooses the lowest total wait from requested starts.</p><p>Priorities and reservation intervals are user-supplied assumptions, not traffic laws. The examples are fictional and do not measure environmental benefits or prove real-world safety.</p></details>
+<footer>Original educational prototype • UrbanForge 2026</footer></main><script type="module">// Single-bay planning simulation with integer five-minute slots.
+const isInt = Number.isSafeInteger;
+function solve({slots, reserved, requests}) {
+  if (!isInt(slots) || slots < 1 || slots > 24 || !Array.isArray(reserved)
+      || !Array.isArray(requests) || requests.length > 8)
+    throw new RangeError("Choose 1–24 slots and at most eight requests.");
+  let blocked = 0;
+  const mask = (start, duration) => ((1 << duration)-1) << start;
+  for (const [start,end] of reserved) {
+    if (!isInt(start) || !isInt(end) || start < 0 || end > slots || start >= end)
+      throw new RangeError("Reserved intervals must fit the planning window.");
+    blocked |= mask(start,end-start);
+  }
+  const ids = new Set();
+  for (const r of requests) {
+    if (!r || typeof r.id !== 'string' || !r.id || ids.has(r.id)
+        || ![r.earliest,r.latest,r.duration,r.priority].every(isInt)
+        || r.earliest < 0 || r.latest < r.earliest || r.duration < 1
+        || r.latest + r.duration > slots || ![1,2,3].includes(r.priority))
+      throw new RangeError("Requests must have unique IDs, valid times and a priority of 1–3.");
+    ids.add(r.id);
+  }
+  const active=[...requests].sort((a,b)=>b.priority-a.priority || a.latest-b.latest || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // Sparse exact scheduling: at each clock slot, choose an eligible unscheduled
+  // request or leave the slot empty. State is time and completed request set.
+  const memo = new Map();
+  const empty = {counts:[0,0,0], delay:0, schedule:[]};
+  const improves = (a,b) => {
+    for (let i=0;i<3;i++) if (a.counts[i] !== b.counts[i]) return a.counts[i] > b.counts[i];
+    return a.delay < b.delay;
+  };
+  function visit(t, done) {
+    if (t >= slots) return empty;
+    const key = t*256+done;
+    if (memo.has(key)) return memo.get(key);
+    let best = visit(t+1,done);
+    for (let i=0;i<active.length;i++) {
+      const r=active[i];
+      if ((done & (1<<i)) || t < r.earliest || t > r.latest || (blocked & mask(t,r.duration))) continue;
+      const next=visit(t+r.duration,done|(1<<i)), counts=[...next.counts];
+      counts[3-r.priority]++;
+      const x={counts,delay:next.delay+t-r.earliest,schedule:[{id:r.id,start:t,end:t+r.duration},...next.schedule]};
+      if (improves(x,best)) best=x;
+    }
+    memo.set(key,best);
+    return best;
+  }
+  const result=visit(0,0);
+  const picked=new Set(result.schedule.map(r=>r.id));
+  return {...result,deferred:active.filter(r=>!picked.has(r.id)).map(r=>({
+    id:r.id,reason:Array.from({length:r.latest-r.earliest+1},(_,i)=>i+r.earliest)
+      .every(s=>blocked & mask(s,r.duration)) ? "No slot outside reserved time" : "Competes for available slots"
+  }))};
+}
+
+
+const r=(id,label,earliest,latest,duration,priority)=>({id,label,earliest,latest,duration,priority});
+const scenes=[
+ {name:"School dismissal",start:900,slots:16,reserved:[[5,8]],requests:[
+  r("stock","Shop delivery",0,10,4,1),r("ride","Accessible ride",0,0,2,3),
+  r("bus","School pickup",2,3,3,3),r("van","Library pickup",3,7,2,2),
+  r("bins","Waste collection",8,12,3,2),r("meal","Courier",4,5,1,1)]},
+ {name:"Market morning",start:480,slots:16,reserved:[[8,10]],requests:[
+  r("a","Produce truck",0,4,4,1),r("b","Access van",1,1,2,3),r("c","Vendor unload",4,7,3,2),
+  r("d","Cleanup crew",10,13,2,2),r("e","Second delivery",7,12,3,1)]},
+ {name:"Street works",start:660,slots:16,reserved:[[0,4],[8,12]],requests:[
+  r("x","Access van",0,2,2,3),r("y","Library pickup",4,4,3,3),r("z","Courier",4,6,2,1),
+  r("w","Maintenance",7,9,2,2),r("v","Shop delivery",12,13,3,1)]}
+];
+function arrival(scene){
+ const filled=new Set(scene.reserved.flatMap(([s,e])=>Array.from({length:e-s},(_,i)=>s+i)));
+ const schedule=[],deferred=[];
+ for(const x of scene.requests){
+   let chosen; for(let i=x.earliest;i<=x.latest;i++){
+      const ticks=Array.from({length:x.duration},(_,j)=>i+j);
+      if(ticks.every(n=>!filled.has(n))){chosen=i;ticks.forEach(n=>filled.add(n));break;}
+   }
+   if(chosen===undefined)deferred.push({id:x.id,reason:'No opening when this request was processed'});
+   else schedule.push({id:x.id,start:chosen,end:chosen+x.duration});
+ }
+ return {schedule,deferred,counts:[3,2,1].map(p=>schedule.filter(s=>scene.requests.find(r=>r.id===s.id).priority===p).length)};
+}
+const compare=scene=>[arrival(scene),solve(scene)];
+function clock(start,slot){const t=start+slot*5;return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');}
+
+
+const el=(tag,value,cls)=>{const x=document.createElement(tag);if(value)x.textContent=value;if(cls)x.className=cls;return x;};
+const container=document.querySelector('#scenes'), plans=document.querySelector('#plans'), summary=document.querySelector('#summary');
+for (let i=0;i<scenes.length;i++){
+ const button=el('button',scenes[i].name);button.type='button';button.addEventListener('click',()=>render(i));container.append(button);
+}
+function render(i){
+ const scene=scenes[i], [base,chosen]=compare(scene);
+ for (const [j,b] of [...container.children].entries()) b.setAttribute('aria-pressed',String(j===i));
+ summary.textContent='High-priority requests served: '+base.counts[0]+' first-come, '+chosen.counts[0]+' priority plan. '+scene.requests.length+' requests in this scenario.';
+ plans.replaceChildren(...[base,chosen].map((plan,j)=>card(scene,plan,j)));
+}
+function card(scene,plan,i){
+ const a=el('article',null,i?'plan priority':'plan');
+ a.append(el('p',i?'02 / RECOMMENDED BY MODEL':'01 / BASELINE','kicker'),el('h3',i?'Priority plan':'First come'),el('p',String(plan.schedule.length)+' of '+scene.requests.length+' served','score'));
+ const line=el('div',null,'timeline');line.setAttribute('aria-hidden','true');line.style.setProperty('--slots',scene.slots);
+ for(let t=0;t<scene.slots;t++){
+   const s=plan.schedule.find(x=>t>=x.start && t<x.end);
+   const z=scene.reserved.some(([a,b])=>t>=a&&t<b);
+   const q=s&&scene.requests.find(r=>s.id===r.id);
+   const block=el('span',null,z?'reserved':q?'p'+q.priority:'open');
+   if(t===s?.start)block.textContent=q.label.slice(0,1);
+   line.append(block);
+ }
+ const time=el('p',clock(scene.start,0)+' to '+clock(scene.start,scene.slots)+' · 5 minutes per cell','clock');
+ const list=el('ul',null,'schedule');
+ for(const x of [...plan.schedule].sort((a,b)=>a.start-b.start)){
+  const req=scene.requests.find(r=>r.id===x.id), li=el('li');
+  li.append(el('strong',req.label),el('span',clock(scene.start,x.start)+'–'+clock(scene.start,x.end)+' · '+['','Routine','Medium','High'][req.priority])); list.append(li);
+ }
+ const defer=el('ul',null,'deferred');
+ for(const x of plan.deferred){const li=el('li');li.append(el('strong',scene.requests.find(r=>r.id===x.id).label),el('span',x.reason));defer.append(li);}
+ a.append(line,time,list,el('h4','Not scheduled'),defer);
+ if(!plan.deferred.length)defer.append(el('li','All requests fit.'));
+ return a;
+}
+render(0);
+</script></body></html>
